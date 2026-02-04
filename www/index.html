@@ -2,89 +2,185 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Pi Trust Bazaar</title>
+    <script src="https://unpkg.com/@stellar/stellar-sdk@12.3.0/dist/stellar-sdk.min.js"></script>
+
     <style>
         body { font-family: 'Segoe UI', sans-serif; text-align: center; padding: 50px; background-color: #f4f4f9; }
         .card { 
             background: white; padding: 30px; border-radius: 15px; 
-            box-shadow: 0 4px 15px rgba(0,0,0,0.1); max-width: 400px; margin: 0 auto; 
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1); max-width: 500px; margin: 0 auto; 
         }
-        h1 { color: #333; }
+        h1 { color: #333; margin-top: 0; }
         h3 { color: #666; margin-bottom: 5px; }
-        #scoreDisplay { font-size: 60px; color: #673ab7; font-weight: bold; display: block; margin: 20px 0; }
+        #scoreDisplay { font-size: 60px; color: #673ab7; font-weight: bold; display: block; margin: 10px 0; }
         button { 
-            background-color: #673ab7; color: white; border: none; padding: 15px 30px; 
-            font-size: 18px; border-radius: 8px; cursor: pointer; transition: background 0.3s; 
+            width: 100%; padding: 15px; margin-top: 10px; font-size: 16px; 
+            border-radius: 8px; border: none; cursor: pointer; color: white; transition: 0.3s;
         }
-        button:hover { background-color: #512da8; }
-        #status { margin-top: 20px; font-size: 14px; color: #888; }
+        .btn-check { background-color: #673ab7; }
+        .btn-check:hover { background-color: #512da8; }
+        .btn-heart { background-color: #e91e63; }
+        .btn-heart:hover { background-color: #c2185b; }
+        button:disabled { background-color: #ccc; cursor: not-allowed; }
+        input { 
+            width: 90%; padding: 10px; margin-top: 15px; border: 1px solid #ccc; 
+            border-radius: 5px; font-family: monospace;
+        }
+        #status { margin-top: 20px; font-size: 14px; color: #888; word-break: break-all; font-weight: bold;}
+        
+        /* NEW: Area to show the Receipt */
+        #txLink { display: none; margin-top: 10px; font-size: 12px; color: blue; text-decoration: underline; }
+        hr { border: 0; border-top: 1px solid #eee; margin: 20px 0; }
     </style>
 </head>
 <body>
 
     <div class="card">
         <h1>Trust Bazaar</h1>
-        <h3>My Reputation Score</h3>
         
+        <h3>My Reputation Score</h3>
         <span id="scoreDisplay">--</span>
+        <button id="checkBtn" class="btn-check" disabled>🔄 Check My Score</button>
+        
+        <hr>
 
-        <button id="checkBtn">🔄 Check My Score</button>
-        <p id="status">Ready to connect...</p>
+        <h3>Send Heartbeat (+1 Score)</h3>
+        <input type="password" id="secretKeyInput" placeholder="Paste your S-Key here to sign">
+        <button id="heartbeatBtn" class="btn-heart" disabled>❤️ Send Heartbeat</button>
+
+        <p id="status">⏳ Loading Library...</p>
+        <a id="txLink" href="#" target="_blank">View Receipt on Explorer</a>
     </div>
 
-    <script type="module">
-        import { SorobanRpc, Contract, Address, scValToNative } from 'https://esm.sh/@stellar/stellar-sdk@12.1.0';
-
+    <script>
         // ==========================================
-        // 🛠️ CONFIGURATION AREA (EDIT THESE 2 LINES)
+        // 🛠️ CONFIGURATION AREA 
         // ==========================================
         const CONTRACT_ID = "CCK4HEDTBZ365BLDA5TN5FZWQ7QGO2PZRRW5MBJUPUW6VEQG4IN2K3Y6"; 
-        const USER_ADDRESS = "GBKJHME27E3FYLKXD73IV7T33ALCSLXCF2R2KHDTRU32KQLKUCMZEMFG";
         // ==========================================
 
         const RPC_URL = "https://soroban-testnet.stellar.org";
-        const server = new SorobanRpc.Server(RPC_URL);
+        const TESTNET_PASSPHRASE = "Test SDF Network ; September 2015";
 
-        async function getScore() {
+        const loadCheck = setInterval(() => {
+            if (typeof StellarSdk !== 'undefined') {
+                clearInterval(loadCheck);
+                initialize();
+            }
+        }, 500);
+
+        function initialize() {
+            const checkBtn = document.getElementById('checkBtn');
+            const heartBtn = document.getElementById('heartbeatBtn');
             const statusEl = document.getElementById('status');
-            const scoreEl = document.getElementById('scoreDisplay');
-            
-            statusEl.innerText = "📡 Contacting Blockchain...";
-            statusEl.style.color = "orange";
+            const keyInput = document.getElementById('secretKeyInput');
+            const linkEl = document.getElementById('txLink');
 
-            try {
-                const contract = new Contract(CONTRACT_ID);
-                
-                // We verify the address is valid
-                const addressScVal = new Address(USER_ADDRESS).toScVal();
+            statusEl.innerText = "✅ Ready. Connect now.";
+            statusEl.style.color = "green";
+            checkBtn.disabled = false;
+            heartBtn.disabled = false;
 
-                // Ask the blockchain for the data (Simulation)
-                const response = await server.simulateTransaction(
-                    contract.call("get_score", addressScVal).build()
-                );
+            const rpcModule = StellarSdk.rpc;
+            const server = new rpcModule.Server(RPC_URL);
 
-                if (SorobanRpc.Api.isSimulationSuccess(response)) {
-                    // Convert the weird blockchain format (XDR) into a number
-                    const score = scValToNative(response.result.retval);
-                    
-                    scoreEl.innerText = score;
-                    statusEl.innerText = "✅ Data Received Successfully";
-                    statusEl.style.color = "green";
-                } else {
-                    scoreEl.innerText = "Err";
-                    statusEl.innerText = "❌ Blockchain refused the connection.";
+            async function getScore() {
+                const secretKey = keyInput.value.trim();
+                if (!secretKey) {
+                    statusEl.innerText = "⚠️ Paste your S-Key first.";
+                    return;
+                }
+                statusEl.innerText = "Checking Score...";
+                checkBtn.disabled = true;
+
+                try {
+                    const keypair = StellarSdk.Keypair.fromSecret(secretKey);
+                    const contract = new StellarSdk.Contract(CONTRACT_ID);
+                    const operation = contract.call("get_score", StellarSdk.nativeToScVal(keypair.publicKey(), { type: 'address' }));
+
+                    const response = await server.simulateTransaction(
+                        new StellarSdk.TransactionBuilder(
+                            new StellarSdk.Account(keypair.publicKey(), "0"), 
+                            { fee: "100", networkPassphrase: TESTNET_PASSPHRASE }
+                        ).addOperation(operation).setTimeout(30).build()
+                    );
+
+                    if (rpcModule.Api.isSimulationSuccess(response)) {
+                        const score = StellarSdk.scValToNative(response.result.retval);
+                        document.getElementById('scoreDisplay').innerText = score;
+                        statusEl.innerText = "✅ Score Updated";
+                        statusEl.style.color = "green";
+                    } else {
+                        statusEl.innerText = "❌ Blockchain refused connection.";
+                        statusEl.style.color = "red";
+                    }
+                } catch (err) {
+                    console.error(err);
+                    statusEl.innerText = "⚠️ Error: " + err.message;
                     statusEl.style.color = "red";
                 }
-            } catch (err) {
-                console.error(err);
-                statusEl.innerText = "⚠️ Error: " + err.message;
-                statusEl.style.color = "red";
+                checkBtn.disabled = false;
             }
-        }
 
-        // Connect the button click to the function
-        document.getElementById('checkBtn').addEventListener('click', getScore);
+            async function sendHeartbeat() {
+                const secretKey = keyInput.value.trim();
+                if (!secretKey) { statusEl.innerText = "⚠️ Paste your S-Key."; return; }
+
+                statusEl.innerText = "⏳ 1/3 Calculating Gas...";
+                heartBtn.disabled = true;
+                linkEl.style.display = "none"; // Hide previous link
+
+                try {
+                    const keypair = StellarSdk.Keypair.fromSecret(secretKey);
+                    const sourceAccount = await server.getAccount(keypair.publicKey());
+                    const contract = new StellarSdk.Contract(CONTRACT_ID);
+                    const operation = contract.call("heartbeat", StellarSdk.nativeToScVal(keypair.publicKey(), { type: 'address' }));
+
+                    let transaction = new StellarSdk.TransactionBuilder(sourceAccount, {
+                        fee: StellarSdk.BASE_FEE, networkPassphrase: TESTNET_PASSPHRASE
+                    }).addOperation(operation).setTimeout(30).build();
+
+                    const simulation = await server.simulateTransaction(transaction);
+                    if (!rpcModule.Api.isSimulationSuccess(simulation)) { throw new Error("Simulation Failed."); }
+
+                    statusEl.innerText = "⏳ 2/3 Assembling...";
+                    transaction = StellarSdk.rpc.assembleTransaction(transaction, simulation).build();
+                    transaction.sign(keypair);
+                    
+                    statusEl.innerText = "⏳ 3/3 Sending...";
+                    const result = await server.sendTransaction(transaction);
+
+                    if (result.status === "ERROR") {
+                        console.error(result);
+                        throw new Error("Rejected: " + JSON.stringify(result));
+                    }
+                    
+                    // SHOW THE HASH
+                    const hash = result.hash;
+                    console.log("TX HASH:", hash);
+                    
+                    statusEl.innerText = "🚀 Sent! Hash: " + hash.substring(0, 10) + "...";
+                    linkEl.href = "https://stellar.expert/explorer/testnet/tx/" + hash;
+                    linkEl.style.display = "block";
+                    linkEl.innerText = "🔍 Click here to see why it failed or passed";
+                    
+                    setTimeout(() => {
+                        statusEl.innerText += " (Check Score now)";
+                        heartBtn.disabled = false;
+                    }, 5000);
+
+                } catch (err) {
+                    console.error(err);
+                    statusEl.innerText = "❌ Failed: " + err.message;
+                    statusEl.style.color = "red";
+                    heartBtn.disabled = false;
+                }
+            }
+
+            checkBtn.addEventListener('click', getScore);
+            heartBtn.addEventListener('click', sendHeartbeat);
+        }
     </script>
 </body>
 </html>
