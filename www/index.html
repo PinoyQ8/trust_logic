@@ -2,184 +2,147 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Pi Trust Bazaar</title>
+    <title>Trust Bazaar (Dev Mode)</title>
+    <script src="https://sdk.minepi.com/pi-sdk.js"></script>
     <script src="https://unpkg.com/@stellar/stellar-sdk@12.3.0/dist/stellar-sdk.min.js"></script>
 
     <style>
-        body { font-family: 'Segoe UI', sans-serif; text-align: center; padding: 50px; background-color: #f4f4f9; }
-        .card { 
-            background: white; padding: 30px; border-radius: 15px; 
-            box-shadow: 0 4px 15px rgba(0,0,0,0.1); max-width: 500px; margin: 0 auto; 
-        }
-        h1 { color: #333; margin-top: 0; }
-        h3 { color: #666; margin-bottom: 5px; }
-        #scoreDisplay { font-size: 60px; color: #673ab7; font-weight: bold; display: block; margin: 10px 0; }
-        button { 
-            width: 100%; padding: 15px; margin-top: 10px; font-size: 16px; 
-            border-radius: 8px; border: none; cursor: pointer; color: white; transition: 0.3s;
-        }
-        .btn-check { background-color: #673ab7; }
-        .btn-check:hover { background-color: #512da8; }
-        .btn-heart { background-color: #e91e63; }
-        .btn-heart:hover { background-color: #c2185b; }
-        button:disabled { background-color: #ccc; cursor: not-allowed; }
-        input { 
-            width: 90%; padding: 10px; margin-top: 15px; border: 1px solid #ccc; 
-            border-radius: 5px; font-family: monospace;
-        }
-        #status { margin-top: 20px; font-size: 14px; color: #888; word-break: break-all; font-weight: bold;}
+        body { font-family: 'Segoe UI', sans-serif; text-align: center; padding: 20px; background: #f4f4f9; }
+        .card { background: white; padding: 30px; border-radius: 15px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); max-width: 400px; margin: 0 auto; }
+        h1 { color: #333; }
+        #scoreDisplay { font-size: 80px; color: #673ab7; font-weight: bold; display: block; margin: 10px 0; }
         
-        /* NEW: Area to show the Receipt */
-        #txLink { display: none; margin-top: 10px; font-size: 12px; color: blue; text-decoration: underline; }
-        hr { border: 0; border-top: 1px solid #eee; margin: 20px 0; }
+        button { width: 100%; padding: 15px; margin-top: 10px; border-radius: 8px; border: none; cursor: pointer; color: white; font-weight: bold; font-size: 16px; }
+        .btn-pi { background-color: #fca900; color: #333; }
+        .btn-dev { background-color: #2196F3; } /* Blue for Dev Mode */
+        
+        input { width: 90%; padding: 10px; margin-top: 15px; border: 1px solid #ccc; border-radius: 5px; }
+        #status { margin-top: 20px; font-size: 14px; color: #555; word-break: break-word; }
+        .dev-badge { background: #eee; padding: 2px 6px; border-radius: 4px; font-size: 10px; color: #666; }
     </style>
 </head>
 <body>
 
     <div class="card">
-        <h1>Trust Bazaar</h1>
+        <h1>Trust Bazaar <span class="dev-badge">DEV MODE</span></h1>
         
-        <h3>My Reputation Score</h3>
-        <span id="scoreDisplay">--</span>
-        <button id="checkBtn" class="btn-check" disabled>🔄 Check My Score</button>
-        
+        <p>User: <span id="userDisplay">Guest</span></p>
+        <button id="loginBtn" class="btn-pi">⚡ Login with Pi</button>
+
         <hr>
 
-        <h3>Send Heartbeat (+1 Score)</h3>
-        <input type="password" id="secretKeyInput" placeholder="Paste your S-Key here to sign">
-        <button id="heartbeatBtn" class="btn-heart" disabled>❤️ Send Heartbeat</button>
+        <h3>Reputation Score</h3>
+        <span id="scoreDisplay">--</span>
+        
+        <div id="actionArea" style="display:none;">
+            <input type="password" id="secretKeyInput" placeholder="Paste S-Key for Blockchain Update">
+            
+            <button id="realPayBtn" class="btn-pi" style="display:none;">💸 Pay 1 Pi (Real)</button>
+            
+            <button id="bypassBtn" class="btn-dev" onclick="simulatePaymentSuccess()">🛠️ DEV: Simulate Payment</button>
+            <p style="font-size:11px; color: #2196F3;">(Bypasses Pi UI to test Blockchain)</p>
+        </div>
 
-        <p id="status">⏳ Loading Library...</p>
-        <a id="txLink" href="#" target="_blank">View Receipt on Explorer</a>
+        <button id="checkBtn" class="btn-check" style="background:#673ab7; margin-top:20px;" onclick="getScore()" disabled>🔄 Check Score</button>
+        <p id="status">Waiting for login...</p>
     </div>
 
     <script>
-        // ==========================================
-        // 🛠️ CONFIGURATION AREA 
         // ==========================================
         const CONTRACT_ID = "CCK4HEDTBZ365BLDA5TN5FZWQ7QGO2PZRRW5MBJUPUW6VEQG4IN2K3Y6"; 
         // ==========================================
 
         const RPC_URL = "https://soroban-testnet.stellar.org";
-        const TESTNET_PASSPHRASE = "Test SDF Network ; September 2015";
+        const statusEl = document.getElementById('status');
+        
+        // 1. Init Pi (We still need this for Login)
+        try { Pi.init({ version: "2.0", sandbox: true }); } catch(e) { console.log(e); }
 
-        const loadCheck = setInterval(() => {
-            if (typeof StellarSdk !== 'undefined') {
-                clearInterval(loadCheck);
-                initialize();
+        // 2. Login
+        document.getElementById('loginBtn').onclick = async () => {
+            try {
+                const auth = await Pi.authenticate(['username', 'payments'], { onIncompletePaymentFound: (p) => {} });
+                document.getElementById('userDisplay').innerText = "@" + auth.user.username;
+                document.getElementById('loginBtn').style.display = "none";
+                document.getElementById('actionArea').style.display = "block";
+                document.getElementById('checkBtn').disabled = false;
+                statusEl.innerText = "✅ Logged in!";
+                getScore(); 
+            } catch (err) { statusEl.innerText = "Login Error: " + err; }
+        };
+
+        // 3. THE BYPASS FUNCTION
+        // This function simulates what the Pi SDK *would* have done if it worked.
+        function simulatePaymentSuccess() {
+            const secretKey = document.getElementById('secretKeyInput').value.trim();
+            if (!secretKey) { alert("Paste S-Key first!"); return; }
+
+            statusEl.innerText = "🛠️ Simulation: Payment 'Approved'. contacting Blockchain...";
+            statusEl.style.color = "blue";
+
+            // CALL THE BLOCKCHAIN DIRECTLY
+            sendHeartbeat(secretKey);
+        }
+
+        // 4. Stellar Blockchain Logic
+        async function sendHeartbeat(secretKey) {
+            try {
+                const rpc = new StellarSdk.rpc.Server(RPC_URL);
+                const keypair = StellarSdk.Keypair.fromSecret(secretKey);
+                const source = await rpc.getAccount(keypair.publicKey());
+                const contract = new StellarSdk.Contract(CONTRACT_ID);
+
+                statusEl.innerText = "⏳ Building Transaction...";
+
+                let tx = new StellarSdk.TransactionBuilder(source, {
+                    fee: StellarSdk.BASE_FEE, networkPassphrase: "Test SDF Network ; September 2015"
+                })
+                .addOperation(contract.call("heartbeat", StellarSdk.nativeToScVal(keypair.publicKey(), {type: 'address'})))
+                .setTimeout(30).build();
+
+                // Simulate
+                const sim = await rpc.simulateTransaction(tx);
+                if (!StellarSdk.rpc.Api.isSimulationSuccess(sim)) throw new Error("Simulation Failed");
+
+                // Sign & Send
+                tx = StellarSdk.rpc.assembleTransaction(tx, sim).build();
+                tx.sign(keypair);
+                
+                statusEl.innerText = "✍️ Signing & Sending...";
+                
+                const result = await rpc.sendTransaction(tx);
+                if(result.status === "ERROR") throw new Error("TX Failed");
+
+                statusEl.innerText = "✅ SUCCESS! Blockchain Updated.";
+                statusEl.style.color = "green";
+                
+                // Refresh score
+                setTimeout(getScore, 3000);
+
+            } catch (err) {
+                console.error(err);
+                statusEl.innerText = "❌ Blockchain Error: " + err.message;
+                statusEl.style.color = "red";
             }
-        }, 500);
+        }
 
-        function initialize() {
-            const checkBtn = document.getElementById('checkBtn');
-            const heartBtn = document.getElementById('heartbeatBtn');
-            const statusEl = document.getElementById('status');
-            const keyInput = document.getElementById('secretKeyInput');
-            const linkEl = document.getElementById('txLink');
-
-            statusEl.innerText = "✅ Ready. Connect now.";
-            statusEl.style.color = "green";
-            checkBtn.disabled = false;
-            heartBtn.disabled = false;
-
-            const rpcModule = StellarSdk.rpc;
-            const server = new rpcModule.Server(RPC_URL);
-
-            async function getScore() {
-                const secretKey = keyInput.value.trim();
-                if (!secretKey) {
-                    statusEl.innerText = "⚠️ Paste your S-Key first.";
-                    return;
+        // 5. Check Score
+        async function getScore() {
+            const secretKey = document.getElementById('secretKeyInput').value.trim();
+            if(!secretKey) return;
+            try {
+                const keypair = StellarSdk.Keypair.fromSecret(secretKey);
+                const rpc = new StellarSdk.rpc.Server(RPC_URL);
+                const contract = new StellarSdk.Contract(CONTRACT_ID);
+                const op = contract.call("get_score", StellarSdk.nativeToScVal(keypair.publicKey(), {type: 'address'}));
+                const res = await rpc.simulateTransaction(new StellarSdk.TransactionBuilder(
+                    new StellarSdk.Account(keypair.publicKey(), "0"), { fee: "100", networkPassphrase: "Test SDF Network ; September 2015" }
+                ).addOperation(op).setTimeout(30).build());
+                
+                if (StellarSdk.rpc.Api.isSimulationSuccess(res)) {
+                    document.getElementById('scoreDisplay').innerText = StellarSdk.scValToNative(res.result.retval);
                 }
-                statusEl.innerText = "Checking Score...";
-                checkBtn.disabled = true;
-
-                try {
-                    const keypair = StellarSdk.Keypair.fromSecret(secretKey);
-                    const contract = new StellarSdk.Contract(CONTRACT_ID);
-                    const operation = contract.call("get_score", StellarSdk.nativeToScVal(keypair.publicKey(), { type: 'address' }));
-
-                    const response = await server.simulateTransaction(
-                        new StellarSdk.TransactionBuilder(
-                            new StellarSdk.Account(keypair.publicKey(), "0"), 
-                            { fee: "100", networkPassphrase: TESTNET_PASSPHRASE }
-                        ).addOperation(operation).setTimeout(30).build()
-                    );
-
-                    if (rpcModule.Api.isSimulationSuccess(response)) {
-                        const score = StellarSdk.scValToNative(response.result.retval);
-                        document.getElementById('scoreDisplay').innerText = score;
-                        statusEl.innerText = "✅ Score Updated";
-                        statusEl.style.color = "green";
-                    } else {
-                        statusEl.innerText = "❌ Blockchain refused connection.";
-                        statusEl.style.color = "red";
-                    }
-                } catch (err) {
-                    console.error(err);
-                    statusEl.innerText = "⚠️ Error: " + err.message;
-                    statusEl.style.color = "red";
-                }
-                checkBtn.disabled = false;
-            }
-
-            async function sendHeartbeat() {
-                const secretKey = keyInput.value.trim();
-                if (!secretKey) { statusEl.innerText = "⚠️ Paste your S-Key."; return; }
-
-                statusEl.innerText = "⏳ 1/3 Calculating Gas...";
-                heartBtn.disabled = true;
-                linkEl.style.display = "none"; // Hide previous link
-
-                try {
-                    const keypair = StellarSdk.Keypair.fromSecret(secretKey);
-                    const sourceAccount = await server.getAccount(keypair.publicKey());
-                    const contract = new StellarSdk.Contract(CONTRACT_ID);
-                    const operation = contract.call("heartbeat", StellarSdk.nativeToScVal(keypair.publicKey(), { type: 'address' }));
-
-                    let transaction = new StellarSdk.TransactionBuilder(sourceAccount, {
-                        fee: StellarSdk.BASE_FEE, networkPassphrase: TESTNET_PASSPHRASE
-                    }).addOperation(operation).setTimeout(30).build();
-
-                    const simulation = await server.simulateTransaction(transaction);
-                    if (!rpcModule.Api.isSimulationSuccess(simulation)) { throw new Error("Simulation Failed."); }
-
-                    statusEl.innerText = "⏳ 2/3 Assembling...";
-                    transaction = StellarSdk.rpc.assembleTransaction(transaction, simulation).build();
-                    transaction.sign(keypair);
-                    
-                    statusEl.innerText = "⏳ 3/3 Sending...";
-                    const result = await server.sendTransaction(transaction);
-
-                    if (result.status === "ERROR") {
-                        console.error(result);
-                        throw new Error("Rejected: " + JSON.stringify(result));
-                    }
-                    
-                    // SHOW THE HASH
-                    const hash = result.hash;
-                    console.log("TX HASH:", hash);
-                    
-                    statusEl.innerText = "🚀 Sent! Hash: " + hash.substring(0, 10) + "...";
-                    linkEl.href = "https://stellar.expert/explorer/testnet/tx/" + hash;
-                    linkEl.style.display = "block";
-                    linkEl.innerText = "🔍 Click here to see why it failed or passed";
-                    
-                    setTimeout(() => {
-                        statusEl.innerText += " (Check Score now)";
-                        heartBtn.disabled = false;
-                    }, 5000);
-
-                } catch (err) {
-                    console.error(err);
-                    statusEl.innerText = "❌ Failed: " + err.message;
-                    statusEl.style.color = "red";
-                    heartBtn.disabled = false;
-                }
-            }
-
-            checkBtn.addEventListener('click', getScore);
-            heartBtn.addEventListener('click', sendHeartbeat);
+            } catch(e) { console.log(e); }
         }
     </script>
 </body>
