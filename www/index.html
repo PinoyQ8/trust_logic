@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pi Trust Bazaar</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; text-align: center; padding: 50px; background-color: #f4f4f9; }
+        .card { 
+            background: white; padding: 30px; border-radius: 15px; 
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1); max-width: 400px; margin: 0 auto; 
+        }
+        h1 { color: #333; }
+        h3 { color: #666; margin-bottom: 5px; }
+        #scoreDisplay { font-size: 60px; color: #673ab7; font-weight: bold; display: block; margin: 20px 0; }
+        button { 
+            background-color: #673ab7; color: white; border: none; padding: 15px 30px; 
+            font-size: 18px; border-radius: 8px; cursor: pointer; transition: background 0.3s; 
+        }
+        button:hover { background-color: #512da8; }
+        #status { margin-top: 20px; font-size: 14px; color: #888; }
+    </style>
+</head>
+<body>
+
+    <div class="card">
+        <h1>Trust Bazaar</h1>
+        <h3>My Reputation Score</h3>
+        
+        <span id="scoreDisplay">--</span>
+
+        <button id="checkBtn">🔄 Check My Score</button>
+        <p id="status">Ready to connect...</p>
+    </div>
+
+    <script type="module">
+        import { SorobanRpc, Contract, Address, scValToNative } from 'https://esm.sh/@stellar/stellar-sdk@12.1.0';
+
+        // ==========================================
+        // 🛠️ CONFIGURATION AREA (EDIT THESE 2 LINES)
+        // ==========================================
+        const CONTRACT_ID = "CCK4HEDTBZ365BLDA5TN5FZWQ7QGO2PZRRW5MBJUPUW6VEQG4IN2K3Y6"; 
+        const USER_ADDRESS = "GBKJHME27E3FYLKXD73IV7T33ALCSLXCF2R2KHDTRU32KQLKUCMZEMFG";
+        // ==========================================
+
+        const RPC_URL = "https://soroban-testnet.stellar.org";
+        const server = new SorobanRpc.Server(RPC_URL);
+
+        async function getScore() {
+            const statusEl = document.getElementById('status');
+            const scoreEl = document.getElementById('scoreDisplay');
+            
+            statusEl.innerText = "📡 Contacting Blockchain...";
+            statusEl.style.color = "orange";
+
+            try {
+                const contract = new Contract(CONTRACT_ID);
+                
+                // We verify the address is valid
+                const addressScVal = new Address(USER_ADDRESS).toScVal();
+
+                // Ask the blockchain for the data (Simulation)
+                const response = await server.simulateTransaction(
+                    contract.call("get_score", addressScVal).build()
+                );
+
+                if (SorobanRpc.Api.isSimulationSuccess(response)) {
+                    // Convert the weird blockchain format (XDR) into a number
+                    const score = scValToNative(response.result.retval);
+                    
+                    scoreEl.innerText = score;
+                    statusEl.innerText = "✅ Data Received Successfully";
+                    statusEl.style.color = "green";
+                } else {
+                    scoreEl.innerText = "Err";
+                    statusEl.innerText = "❌ Blockchain refused the connection.";
+                    statusEl.style.color = "red";
+                }
+            } catch (err) {
+                console.error(err);
+                statusEl.innerText = "⚠️ Error: " + err.message;
+                statusEl.style.color = "red";
+            }
+        }
+
+        // Connect the button click to the function
+        document.getElementById('checkBtn').addEventListener('click', getScore);
+    </script>
+</body>
+</html>
